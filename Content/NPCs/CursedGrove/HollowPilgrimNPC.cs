@@ -60,8 +60,7 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
 
     public override float SpawnChance(NPCSpawnInfo spawnInfo)
     {
-        // Temporary first-playable spawn location until the Cursed Grove biome exists.
-        return !Main.dayTime && spawnInfo.Player.ZoneForest && spawnInfo.Player.ZoneOverworldHeight ? 0.012f : 0f;
+        return CanSpawnInGrove(spawnInfo) ? 0.012f : 0f;
     }
 
     public override void AI()

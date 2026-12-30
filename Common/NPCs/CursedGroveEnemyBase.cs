@@ -2,12 +2,22 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using TheLastTestament.Common.Systems;
 
 namespace TheLastTestament.Common.NPCs;
 
 /// <summary>Small shared helpers for the bespoke Cursed Grove NPC state machines.</summary>
 public abstract class CursedGroveEnemyBase : ModNPC
 {
+    protected static bool CanSpawnInGrove(NPCSpawnInfo spawn)
+    {
+        if (Main.dayTime || spawn.PlayerSafe || spawn.Water)
+            return false;
+        if (!BiomePlacementSystem.HasGrove)
+            return spawn.Player.ZoneForest && spawn.Player.ZoneOverworldHeight;
+        return BiomePlacementSystem.Contains(RegionType.Grove, spawn.SpawnTileX, spawn.SpawnTileY);
+    }
+
     protected bool IsAuthority => Main.netMode != NetmodeID.MultiplayerClient;
     protected int State => (int)NPC.ai[0];
     protected int StateTimer => (int)NPC.ai[1];

@@ -53,8 +53,7 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
 
     public override float SpawnChance(NPCSpawnInfo spawnInfo)
     {
-        // Temporary first-playable placement until the Cursed Grove biome exists.
-        return !Main.dayTime && spawnInfo.Player.ZoneForest && spawnInfo.Player.ZoneOverworldHeight ? 0.035f : 0f;
+        return CanSpawnInGrove(spawnInfo) ? 0.035f : 0f;
     }
 
     public override void OnSpawn(IEntitySource source)

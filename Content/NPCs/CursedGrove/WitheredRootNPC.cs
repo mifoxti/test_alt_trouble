@@ -61,8 +61,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
 
     public override float SpawnChance(NPCSpawnInfo spawnInfo)
     {
-        // Temporary first-playable placement until a dedicated Cursed Grove biome exists.
-        return !Main.dayTime && spawnInfo.Player.ZoneForest
+        return CanSpawnInGrove(spawnInfo)
             ? SpawnCondition.OverworldNightMonster.Chance * 0.06f
             : 0f;
     }
