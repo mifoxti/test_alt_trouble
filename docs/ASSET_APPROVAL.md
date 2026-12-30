@@ -18,3 +18,9 @@
 | Звонкая руда и снаряжение Сада | CONCEPT_READY | Переработано под раннюю экипировку | [Сравнить нижний ряд C и D](ORE_EQUIPMENT.md) |
 | Походка Послушника v7 | CONCEPT_READY | Ноги в v6 работали неверно | [Проверить два шага](../Assets/Previews/GroundedConcepts/GIF_v7/Acolyte_move_6x.gif) |
 | Параллакс рощи, Сада и катакомб | CONCEPT_READY | Передние слои должны двигаться быстрее дальних | [Просмотреть три GIF](FIRST_NIGHT.md) |
+
+## Исходные концепты
+
+- [`Assets/Previews/CursedGrove_Concept.png`](../Assets/Previews/CursedGrove_Concept.png)
+- [`Assets/Previews/EternalAltar_Concepts.png`](../Assets/Previews/EternalAltar_Concepts.png)
+- [`Assets/Previews/CursedGrove_Enemies_Concepts.png`](../Assets/Previews/CursedGrove_Enemies_Concepts.png)

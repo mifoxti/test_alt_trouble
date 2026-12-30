@@ -24,4 +24,4 @@
 
 ## Branching and release process
 
-Feature branches follow `feature/<short-name>`. The foundation is in `feature/last-testament-foundation`; subsequent gameplay systems will use separate feature branches as requested.
+Feature branches follow `feature/<short-name>`. The foundation was merged into `master` in PR #1.
