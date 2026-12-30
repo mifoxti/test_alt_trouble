@@ -22,10 +22,10 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
     private const int Death = 6;
 
     private const int DetectRange = 620;
-    private const int DesiredDistance = 320;
+    private const int RetreatDistance = 72;
     private const int ChargeTicks = 90;
     private const int ChargeLockTicks = 78;
-    private const int BeamTicks = 10;
+    private const int BeamTicks = HollowPilgrimRuneBeamProjectile.Duration;
     private const int RecoveryTicks = 150;
     private const int DeathTicks = 96;
 
@@ -100,8 +100,8 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
                 break;
         }
 
-        if (State is not Roam and not Pause)
-            FaceTarget();
+        // The current draft faces right. Preserve the staff side through lock and discharge.
+        NPC.spriteDirection = -NPC.direction;
 
         AdvanceStateTimer();
     }
@@ -127,7 +127,6 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
             NPC.netUpdate = true;
         }
 
-        NPC.spriteDirection = NPC.direction;
         float wantedSpeed = NPC.direction * 0.7f;
         NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, wantedSpeed, 0.06f);
         if (NPC.collideX)
@@ -161,7 +160,9 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
         FaceTarget();
         Player target = Main.player[NPC.target];
         float distance = Vector2.Distance(NPC.Center, target.Center);
-        if (distance <= 500f && distance >= 210f && Collision.CanHitLine(NPC.Center, 1, 1, target.Center, 1, 1))
+        if (distance >= RetreatDistance &&
+            Vector2.Distance(RuneOrigin, target.Center) <= HollowPilgrimRuneBeamProjectile.MaxLength &&
+            Collision.CanHitLine(RuneOrigin, 1, 1, target.Center, 1, 1))
         {
             NPC.velocity.X *= 0.6f;
             ChangeState(RuneCharge);
@@ -170,23 +171,26 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
             return;
         }
 
-        if (distance < 210f)
+        if (distance < RetreatDistance)
             NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, -NPC.direction * 1.1f, 0.08f);
-        else if (distance > 365f)
-            NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, NPC.direction * 0.8f, 0.05f);
         else
-            NPC.velocity.X *= 0.75f;
+            NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, NPC.direction * 0.8f, 0.05f);
     }
 
     private void RunRuneCharge()
     {
         NPC.velocity.X *= 0.82f;
-        if (TryAcquireTarget(700f))
+        if (StateTimer <= ChargeLockTicks)
         {
+            if (!TryAcquireTarget(DetectRange))
+            {
+                ChangeState(Roam);
+                return;
+            }
+
             FaceTarget();
-            if (StateTimer < ChargeLockTicks)
-                NPC.localAI[0] = (Main.player[NPC.target].Center - RuneOrigin).ToRotation();
-            else if (StateTimer == ChargeLockTicks)
+            NPC.localAI[0] = (Main.player[NPC.target].Center - RuneOrigin).ToRotation();
+            if (StateTimer == ChargeLockTicks)
             {
                 NPC.ai[2] = NPC.localAI[0];
                 NPC.netUpdate = true;
@@ -206,7 +210,7 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
                     0f,
                     Main.myPlayer,
                     NPC.ai[2],
-                    480f);
+                    NPC.whoAmI);
             }
 
             ChangeState(Beam);
@@ -266,7 +270,8 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
         AdvanceStateTimer();
     }
 
-    private Vector2 RuneOrigin => NPC.Center + new Vector2(NPC.direction * 18f, -8f);
+    internal bool CastingBeam => State == Beam;
+    internal Vector2 RuneOrigin => NPC.Center + new Vector2(NPC.direction * 26f, -20f);
 
     public override bool CheckDead()
     {
@@ -325,7 +330,7 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
         float radius = 23f + 2f * (float)System.Math.Sin(StateTimer * 0.13f);
         float rotation = StateTimer * 0.035f;
         float progress = MathHelper.Clamp(StateTimer / (float)ChargeTicks, 0f, 1f);
-        Color color = Color.Lerp(new Color(97, 73, 157, 160), new Color(201, 179, 255, 245), progress);
+        Color color = Color.Lerp(new Color(147, 75, 28, 160), new Color(255, 207, 108, 245), progress);
         Texture2D pixel = TextureAssets.MagicPixel.Value;
 
         const int segments = 32;
@@ -356,7 +361,7 @@ public sealed class HollowPilgrimNPC : CursedGroveEnemyBase
         Vector2 aim = new Vector2((float)System.Math.Cos(NPC.ai[2]), (float)System.Math.Sin(NPC.ai[2]));
         if (StateTimer < ChargeLockTicks && NPC.HasValidTarget)
             aim = new Vector2((float)System.Math.Cos(NPC.localAI[0]), (float)System.Math.Sin(NPC.localAI[0]));
-        DrawLine(spriteBatch, pixel, center, center + aim * (radius + 9f), new Color(223, 203, 255, 230), 1f);
+        DrawLine(spriteBatch, pixel, center, center + aim * (radius + 9f), new Color(255, 235, 181, 230), 1f);
     }
 
     private static void DrawLine(SpriteBatch spriteBatch, Texture2D pixel, Vector2 start, Vector2 end, Color color, float thickness)

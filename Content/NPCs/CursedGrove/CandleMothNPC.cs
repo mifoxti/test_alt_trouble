@@ -66,7 +66,7 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
             NPC.direction = Main.rand.NextBool() ? 1 : -1;
             NPC.netUpdate = true;
         }
-        NPC.spriteDirection = NPC.direction;
+        NPC.spriteDirection = -NPC.direction;
     }
 
     public override void AI()
@@ -106,8 +106,13 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
                 break;
             case Windup:
                 HoverForAttack(target);
-                if (StateTimer == WindupTicks && IsAuthority)
-                    FireFan(target);
+                if (StateTimer == WindupTicks)
+                {
+                    if (IsAuthority)
+                        FireFan(target);
+                    if (!Main.dedServ)
+                        SoundEngine.PlaySound(SoundID.Item20, WickOrigin);
+                }
                 AdvanceStateTimer();
                 if (StateTimer >= WindupTicks + 1)
                     ChangeState(Cooldown);
@@ -124,7 +129,7 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
         }
 
         NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.025f, -0.16f, 0.16f);
-        NPC.spriteDirection = NPC.direction;
+        NPC.spriteDirection = -NPC.direction;
         AddAmbientLight();
     }
 
@@ -143,7 +148,7 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
 
         NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, NPC.direction * 1.15f, 0.035f);
         HoverAround(NPC.ai[3] + (float)Math.Sin(Main.GameUpdateCount * 0.045 + NPC.whoAmI) * 5f);
-        NPC.spriteDirection = NPC.direction;
+        NPC.spriteDirection = -NPC.direction;
         AddAmbientLight();
     }
 
@@ -164,7 +169,7 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
 
     private void HoverForAttack(Player target)
     {
-        Vector2 midpoint = new(target.Center.X + NPC.direction * 280f, target.Center.Y - 76f);
+        Vector2 midpoint = new(target.Center.X - NPC.direction * 280f, target.Center.Y - 76f);
         NPC.velocity.X = MathHelper.Lerp(NPC.velocity.X, MathHelper.Clamp((midpoint.X - NPC.Center.X) * 0.035f, -1.2f, 1.2f), 0.08f);
         NPC.ai[3] = MathHelper.Lerp(NPC.ai[3], target.Center.Y - 76f, 0.02f);
         HoverAround(NPC.ai[3] + (float)Math.Sin(Main.GameUpdateCount * 0.05 + NPC.whoAmI) * 2f);
@@ -175,30 +180,31 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
         NPC.velocity.Y = MathHelper.Clamp((desiredY - NPC.Center.Y) * 0.07f, -1.4f, 1.4f);
     }
 
+    // Current right-facing 40x32 draft, flame at (26, 5).
+    private Vector2 WickOrigin => NPC.Center + new Vector2(6f * NPC.direction, -11f).RotatedBy(NPC.rotation);
+
     private void FireFan(Player target)
     {
-        Vector2 aim = (target.Center - NPC.Center).SafeNormalize(Vector2.UnitY);
-        float baseAngle = aim.ToRotation();
-        float[] angles = { -0.34f, 0f, 0.34f };
-        foreach (float angle in angles)
+        Vector2 origin = WickOrigin;
+        Vector2 aim = (target.Center - origin).SafeNormalize(Vector2.UnitY);
+        for (int ray = -1; ray <= 1; ray++)
         {
-            Vector2 velocity = (baseAngle + angle).ToRotationVector2() * 8f;
+            Vector2 velocity = aim.RotatedBy(ray * MathHelper.Pi / 6f) * 8f;
             Projectile.NewProjectile(
                 NPC.GetSource_FromAI(),
-                NPC.Center,
+                origin,
                 velocity,
                 ModContent.ProjectileType<CandleMothFlameProjectile>(),
                 12,
                 1f,
                 Main.myPlayer);
         }
-        SoundEngine.PlaySound(SoundID.Item20, NPC.Center);
     }
 
     private void AddAmbientLight()
     {
         float intensity = State == Windup ? 0.85f : 0.34f;
-        Lighting.AddLight(NPC.Center, intensity, intensity * 0.62f, intensity * 0.24f);
+        Lighting.AddLight(WickOrigin, intensity, intensity * 0.62f, intensity * 0.24f);
         if (Main.netMode != NetmodeID.Server && Main.rand.NextBool(18))
         {
             int dustIndex = Dust.NewDust(NPC.position, NPC.width, NPC.height, DustID.Torch, 0f, -0.3f, 100, default, 0.55f);
@@ -213,10 +219,9 @@ public sealed class CandleMothNPC : CursedGroveEnemyBase
         NPC.damage = 0;
         NPC.dontTakeDamage = true;
         NPC.noTileCollide = false;
-        bool landed = NPC.collideY || StateTimer >= 48;
-        NPC.noGravity = landed;
-        if (landed)
-            NPC.velocity.Y = 0f;
+        NPC.noGravity = false;
+        if (NPC.collideY)
+            NPC.velocity.X *= 0.75f;
         NPC.rotation = MathHelper.Clamp(NPC.velocity.X * 0.035f, -0.55f, 0.55f);
         NPC.alpha = Math.Clamp((StateTimer - IgnitionTick) * 4, 0, 230);
 

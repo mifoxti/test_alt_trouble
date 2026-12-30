@@ -27,7 +27,9 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
     private const int Death = 10;
 
     private const int DeathDuration = 48;
+    private const float AmbushDistance = 56f;
     private bool deathStarted;
+    private Vector2 digOrigin;
 
     public override string Texture => "TheLastTestament/Content/NPCs/CursedGrove/Sprites/WitheredRoot";
 
@@ -84,7 +86,12 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
 
         if (!TryAcquireTarget(420f))
         {
-            if (State is not (Idle or Vulnerable))
+            if (State is DigDown or Burrow && digOrigin != Vector2.Zero)
+            {
+                NPC.Center = digOrigin;
+                NPC.velocity = Vector2.Zero;
+            }
+            if (State != Idle)
                 ChangeState(Idle);
             NPC.damage = 18;
             NPC.dontTakeDamage = false;
@@ -92,7 +99,8 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
             return;
         }
 
-        FaceTarget();
+        if (State is not (BranchStrikeOne or BranchStrikeTwo))
+            FaceTarget();
         Player target = Main.player[NPC.target];
 
         switch (State)
@@ -177,6 +185,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         if (distance <= 360f && Math.Abs(NPC.Center.Y - target.Center.Y) <= 100f)
         {
             NPC.ai[2] = target.Center.X >= NPC.Center.X ? 1f : -1f;
+            digOrigin = NPC.Center;
             ChangeState(DigDown);
             NPC.damage = 0;
             NPC.velocity.X = 0f;
@@ -207,7 +216,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         NPC.noTileCollide = true;
         NPC.alpha = 200;
 
-        Vector2 destination = target.Center + new Vector2(NPC.ai[2] * -120f, 24f);
+        Vector2 destination = target.Center + new Vector2(-NPC.ai[2] * AmbushDistance, 24f);
         Vector2 delta = destination - NPC.Center;
         NPC.velocity = delta.LengthSquared() > 1f ? delta.SafeNormalize(Vector2.UnitX) * 5f : Vector2.Zero;
         SpawnGroundDust(0.12f);
@@ -215,8 +224,10 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         if (delta.Length() < 24f || StateTimer >= 52)
         {
             NPC.velocity = Vector2.Zero;
-            PlaceAtSurfaceNear(target);
-            ChangeState(EmergenceWarning);
+            if (TryPlaceAtSurfaceNear(target))
+                ChangeState(EmergenceWarning);
+            else
+                ChangeState(Idle);
         }
         else
         {
@@ -239,7 +250,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
             NPC.alpha = 0;
             NPC.noGravity = false;
             NPC.noTileCollide = false;
-            NPC.velocity.Y = -5f;
+            NPC.velocity.Y = 0f;
             ChangeState(Emerge);
         }
         else
@@ -255,9 +266,14 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         NPC.noGravity = false;
         NPC.noTileCollide = false;
         NPC.velocity.X = 0f;
-        if (StateTimer >= 12)
+        if (StateTimer >= 60)
         {
-            NPC.velocity.Y = 0f;
+            NPC.dontTakeDamage = false;
+            ChangeState(Chase);
+            return;
+        }
+        if (StateTimer >= 12 && NPC.collideY)
+        {
             NPC.dontTakeDamage = false;
             ChangeState(BranchStrikeOne);
         }
@@ -272,12 +288,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         NPC.damage = 0;
         NPC.dontTakeDamage = true;
         NPC.velocity.X *= 0.7f;
-        NPC.velocity.Y = 0f;
-
-        if (StateTimer == 0 && IsAuthority)
-            FireBranchSweep();
-
-        int duration = strikeState == BranchStrikeOne ? 18 : 24;
+        int duration = StrikeDuration;
         if (StateTimer >= duration)
         {
             if (strikeState == BranchStrikeOne)
@@ -288,6 +299,8 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         else
         {
             AdvanceStateTimer();
+            if (StrikeActive)
+                NPC.damage = NPC.defDamage;
         }
     }
 
@@ -320,37 +333,67 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         }
     }
 
-    private void PlaceAtSurfaceNear(Player target)
+    private bool TryPlaceAtSurfaceNear(Player target)
     {
-        float side = NPC.ai[2];
-        int tileX = Math.Clamp((int)((target.Center.X + side * 120f) / 16f), 10, Main.maxTilesX - 10);
-        int targetTileY = Math.Clamp((int)(target.Bottom.Y / 16f), 10, Main.maxTilesY - 10);
-        for (int y = Math.Max(10, targetTileY - 10); y < Math.Min(Main.maxTilesY - 10, targetTileY + 14); y++)
+        int baseY = Math.Clamp((int)(target.Bottom.Y / 16f), 20, Main.maxTilesY - 20);
+        for (int side = 0; side < 2; side++)
         {
-            if (WorldGen.SolidTile(tileX, y) && !WorldGen.SolidTile(tileX, y - 1))
+            float offset = NPC.ai[2] * (side == 0 ? -AmbushDistance : AmbushDistance);
+            int x = Math.Clamp((int)((target.Center.X + offset) / 16f), 10, Main.maxTilesX - 10);
+            // Search outwards from the player's floor before considering other ledges.
+            for (int i = 0; i <= 20; i++)
             {
-                NPC.Center = new Vector2(tileX * 16f + 8f, y * 16f - NPC.height * 0.5f + 2f);
-                NPC.direction = target.Center.X >= NPC.Center.X ? 1 : -1;
-                NPC.spriteDirection = NPC.direction;
-                return;
+                int y = baseY + (i % 2 == 0 ? i / 2 : -(i + 1) / 2);
+                Vector2 feet = new(x * 16f + 8f, y * 16f);
+                Vector2 corner = feet - new Vector2(NPC.width / 2f, NPC.height);
+                if (!WorldGen.SolidTile(x, y) || Collision.SolidCollision(corner, NPC.width, NPC.height))
+                    continue;
+
+                NPC.Bottom = feet;
+                FaceTarget();
+                return true;
             }
         }
 
-        NPC.Center = new Vector2(target.Center.X + side * 120f, target.Bottom.Y - NPC.height * 0.5f);
+        // A tunnel is too narrow. Retreat to the last above-ground position.
+        if (digOrigin != Vector2.Zero)
+            NPC.Center = digOrigin;
+        return false;
     }
 
-    private void FireBranchSweep()
+    private int StrikeDuration => State == BranchStrikeOne ? 18 : 24;
+    private float StrikeProgress => StateTimer / (float)StrikeDuration;
+    private bool StrikeActive => State is (BranchStrikeOne or BranchStrikeTwo)
+        && StrikeProgress is >= 0.35f and <= 0.8f && NPC.collideY;
+
+    // The branch is part of the NPC. Both the drawing and contact test use its joints.
+    private (Vector2 Start, Vector2 Elbow, Vector2 Tip) BranchJoints()
     {
-        Vector2 position = NPC.Center + new Vector2(NPC.direction * 22f, -4f);
-        Vector2 velocity = new Vector2(NPC.direction * 5.5f, 0f);
-        Projectile.NewProjectile(
-            NPC.GetSource_FromAI(),
-            position,
-            velocity,
-            ModContent.ProjectileType<RootBranchSweepProjectile>(),
-            18,
-            2.5f,
-            Main.myPlayer);
+        float swing = MathHelper.Clamp((StrikeProgress - 0.35f) / 0.45f, 0f, 1f);
+        float angle = MathHelper.Lerp(-0.9f, 0.55f, swing);
+        if (State == BranchStrikeTwo)
+            angle = -angle;
+        Vector2 start = NPC.Center + new Vector2(NPC.direction * 10f, -7f);
+        Vector2 Offset(float a, float length) =>
+            new Vector2(NPC.direction * MathF.Cos(a), MathF.Sin(a)) * length;
+        Vector2 elbow = start + Offset(angle, 27f);
+        return (start, elbow, elbow + Offset(angle + 0.35f, 25f));
+    }
+
+    public override bool ModifyCollisionData(Rectangle victimHitbox, ref int immunityCooldownSlot,
+        ref MultipliableFloat damageMultiplier, ref Rectangle npcHitbox)
+    {
+        if (State is not (BranchStrikeOne or BranchStrikeTwo))
+            return true;
+
+        var (start, elbow, tip) = BranchJoints();
+        float point = 0f;
+        bool Touches(Vector2 a, Vector2 b) => Collision.CheckAABBvLineCollision(
+            victimHitbox.TopLeft(), victimHitbox.Size(), a, b, 5f, ref point);
+        bool hit = StrikeActive && (Touches(start, elbow) || Touches(elbow, tip))
+            && Collision.CanHitLine(start, 1, 1, victimHitbox.Center.ToVector2(), 1, 1);
+        npcHitbox = hit ? victimHitbox : Rectangle.Empty;
+        return false;
     }
 
     private void SpawnGroundDust(float chance)
@@ -411,14 +454,10 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
 
         if (State is BranchStrikeOne or BranchStrikeTwo)
         {
-            float duration = State == BranchStrikeOne ? 18f : 24f;
-            float progress = MathHelper.Clamp(StateTimer / duration, 0f, 1f);
-            float startAngle = State == BranchStrikeOne ? -0.8f : 0.8f;
-            float angle = (startAngle + (State == BranchStrikeOne ? 1.6f : -1.6f) * progress) * NPC.direction;
-            Vector2 start = NPC.Center - screenPos + new Vector2(NPC.direction * 10f, -7f);
-            Vector2 elbow = start + new Vector2((float)System.Math.Cos(angle) * 27f, (float)System.Math.Sin(angle) * 27f);
-            Vector2 tip = elbow + new Vector2((float)System.Math.Cos(angle + NPC.direction * 0.35f) * 25f,
-                (float)System.Math.Sin(angle + NPC.direction * 0.35f) * 25f);
+            var (start, elbow, tip) = BranchJoints();
+            start -= screenPos;
+            elbow -= screenPos;
+            tip -= screenPos;
             DrawPixelLine(spriteBatch, start, elbow, new Color(31, 23, 26), 5f);
             DrawPixelLine(spriteBatch, elbow, tip, new Color(31, 23, 26), 4f);
             DrawPixelLine(spriteBatch, start, elbow, new Color(112, 74, 59), 3f);
@@ -450,7 +489,7 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
     {
         Texture2D pixel = TextureAssets.MagicPixel.Value;
         Vector2 delta = end - start;
-        spriteBatch.Draw(pixel, start, null, color, delta.ToRotation(), Vector2.Zero,
+        spriteBatch.Draw(pixel, start, null, color, delta.ToRotation(), new Vector2(0f, 0.5f),
             new Vector2(delta.Length(), thickness), SpriteEffects.None, 0f);
     }
 
@@ -468,32 +507,3 @@ public sealed class WitheredRootNPC : CursedGroveEnemyBase
         NPC.frame.Y = 0;
     }
 }
-
-public sealed class RootBranchSweepProjectile : ModProjectile
-{
-    public override string Texture => "Terraria/Images/Projectile_0";
-
-    public override void SetDefaults()
-    {
-        Projectile.width = 58;
-        Projectile.height = 34;
-        Projectile.hostile = true;
-        Projectile.friendly = false;
-        Projectile.penetrate = 1;
-        Projectile.timeLeft = 8;
-        Projectile.tileCollide = false;
-        Projectile.ignoreWater = true;
-        Projectile.hide = true;
-    }
-
-    public override void AI()
-    {
-        if (Main.rand.NextBool(2))
-        {
-            int dust = Dust.NewDust(Projectile.position, Projectile.width, Projectile.height, DustID.Dirt, Projectile.velocity.X * 0.2f, -0.5f, 120, new Color(102, 69, 59), 0.8f);
-            Main.dust[dust].noGravity = true;
-        }
-    }
-}
-
-
